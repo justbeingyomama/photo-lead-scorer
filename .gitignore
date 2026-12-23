@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.env
+leads.csv
+examples/photos/
+.DS_Store
+.venv/
