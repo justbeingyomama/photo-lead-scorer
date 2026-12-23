@@ -1,3 +1,4 @@
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -63,6 +64,32 @@ class Scorer(unittest.TestCase):
 
     def test_sample_covers_the_whole_set(self):
         self.assertEqual(score.spread(list(range(42)), 6), [0, 8, 16, 25, 33, 41])
+
+
+    def run_tool(self, text):
+        folder = Path(self.tmp.name)
+        (folder / "l.csv").write_text(text)
+        r = subprocess.run([sys.executable, "-m", "photo_scorer", str(folder / "l.csv"), "--out", str(folder / "o.csv")],
+                           cwd=ROOT, capture_output=True, text=True)
+        return r, folder / "o.csv"
+
+    def test_unreadable_photos_are_not_a_lead(self):
+        for name in ("broken.jpg", "phone.HEIC"):
+            with tempfile.TemporaryDirectory() as tmp:
+                (Path(tmp) / name).write_text("not an image")
+                result = score.score_listing(tmp)
+                self.assertEqual(result["verdict"], "unclear")
+                self.assertIn("could not be read", result["why"])
+
+    def test_a_blank_folder_or_reserved_column_is_refused(self):
+        self.assertEqual(self.run_tool("listing,photos\nA,\n")[0].returncode, 2)
+        self.assertEqual(self.run_tool("listing,photos,why\nA,photos/clear,x\n")[0].returncode, 2)
+
+    def test_finished_work_is_saved_when_a_later_listing_fails(self):
+        r, out = self.run_tool("listing,photos\n=A,photos/clear\nB,photos/nope\n")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("Saved 1 of 2", r.stderr)
+        self.assertIn("'=A", out.read_text())
 
 
 if __name__ == "__main__":

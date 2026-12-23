@@ -5,6 +5,7 @@ from pathlib import Path
 from .measure import load, measure, problems
 
 EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
+CANNOT_READ = {".heic", ".heif", ".tif", ".tiff", ".avif"}
 WEAK = 40       # average points at which the measurements are trusted on their own
 CONFIDENT = 0.75
 ORDER = {"no photos": 0, "weak": 1, "mixed": 2, "unclear": 3, "good": 4}
@@ -24,8 +25,17 @@ def score_listing(folder, judge=None, sample=6):
     photos = sorted(p for p in folder.iterdir() if p.suffix.lower() in EXTENSIONS and not p.name.startswith("."))
     result = {"photos": len(photos), "points": "", "why": ""}
     picked = spread(photos, sample)
-    found = [problems(measure(load(p))) for p in picked]
-    real = [(p, f) for p, f in zip(picked, found) if f is not None]
+    unread = sum(p.suffix.lower() in CANNOT_READ for p in folder.iterdir())
+    found = []
+    for path in picked:
+        try:
+            found.append((path, problems(measure(load(path)))))
+        except OSError:  # Pillow's error for a damaged image
+            unread += 1
+    real = [(p, f) for p, f in found if f is not None]
+    if not real and unread:
+        # An unreadable photo is not a missing photo, so this must not look like a hot lead.
+        return {**result, "verdict": "unclear", "why": f"{unread} photo(s) could not be read"}
     if not real:
         return {**result, "verdict": "no photos", "why": "placeholder cards only" if photos else "no photos"}
 
